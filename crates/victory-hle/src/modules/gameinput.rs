@@ -1880,13 +1880,24 @@ mod host {
             // to the pad (the title's start screen) saw nothing.
             #[cfg(feature = "diagnostics")]
             if slot == 0 {
-                for vk in scripted() {
+                let keys = scripted();
+                for &vk in &keys {
                     if let Some(&(_, button)) =
                         super::FALLBACK_BUTTONS.iter().find(|(key, _)| *key == vk)
                     {
                         pad.buttons |= button;
                     }
                 }
+                // And the sticks the stand-in pad's keys push
+                // (`tools/camera-test.sh` turns the camera with `L`).
+                let held: Vec<KeyState> = keys
+                    .iter()
+                    .map(|&vk| KeyState {
+                        virtual_key: vk,
+                        ..Default::default()
+                    })
+                    .collect();
+                pad = super::merged(pad, super::fallback_for(&held, false));
             }
             // A benchmark's Enter is also the first pad's A: with a pad
             // connected the start screen listens to it.
@@ -2134,6 +2145,18 @@ mod host {
                     .collect();
             }
             held.clone_from(&from.1);
+        }
+        // `VICTORY_QUIT_WORLD=<seconds>`: that long after the world is
+        // ready (`VICTORY_KEYS_WORLD_DRAWS`), the game ends as if its
+        // window were closed (`tools/camera-test.sh`).
+        static QUIT: LazyLock<Option<Duration>> = LazyLock::new(|| {
+            let seconds = std::env::var("VICTORY_QUIT_WORLD").ok()?;
+            Duration::try_from_secs_f64(seconds.trim().parse().ok()?).ok()
+        });
+        if let Some(quit) = *QUIT
+            && victory_gpu::frame::scripted_world().is_some_and(|t| t >= quit)
+        {
+            crate::modules::lifecycle::end_title("scripted run done", Box::new(|| {}));
         }
         let (start, boot, world) = &*SCRIPT;
         let (now, keys) = if !world.is_empty()

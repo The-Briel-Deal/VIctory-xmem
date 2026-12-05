@@ -42,6 +42,36 @@ time.
   `no_pose` count frames with and without a camera pose while the ML generator
   is live (0 otherwise).
 
+### Texture uploads
+
+| Setting | Effect |
+|---|---|
+| `VICTORY_TEXTURE_LEDGER=1` | Every few seconds, the texture ledger lines classify uploads by what title memory held: new contents, the same as the copy's last fill, held by another live host copy, or by one let go 2, 10 or 60 seconds before |
+| `VICTORY_TEXTURE_LEDGER_FULL=1` | With the ledger, contents are told apart by every byte instead of three 4 KiB windows. The line's "behind" figure shows whether the ledger's thread keeps up |
+| `VICTORY_TEXTURE_COSTS=1` | The ledger's refresh line splits refresh time into mapping questions, reading, hashing and detiling |
+
+### Camera test
+
+```sh
+tools/camera-test.sh [NAME=value ...]
+```
+
+Runs a hands-off camera test on the diagnostics build and prints figures for
+each phase. The game presses Enter through the start screens and waits until
+frames have more than 1,000 draws. It then stays still, turns the camera with
+the right stick, stays still again and closes. `SETTLE`, `STILL`, `TURN` and
+`AFTER` set the phase lengths in seconds (20, 30, 60 and 30 by default).
+`NAME=value` arguments go to the game. With `VICTORY_TEXTURE_LEDGER=1`, the
+report adds the uploads per frame.
+
+The script uses switches of the diagnostics build:
+
+| Setting | Effect |
+|---|---|
+| `VICTORY_KEYS_WORLD=<from>-<to>:<key>,...` | Holds keys during times measured from when the world is ready. Stick keys (`I`, `J`, `K`, `L`, `W`, `A`, `S`, `D`) also move the first pad's sticks |
+| `VICTORY_KEYS_WORLD_DRAWS=<min>:<max>` | The world is ready when two 16-frame averages of draws per frame fall in this range |
+| `VICTORY_QUIT_WORLD=<seconds>` | Closes the game, as its window's close button does, this long after the world is ready |
+
 ### Guest-memory latency benchmark
 
 Run the ignored GPU test with the Windows-target test runner and a Windows
