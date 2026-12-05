@@ -4557,7 +4557,11 @@ impl Host {
         for list in runs {
             let uploads = list.run_deferred(&mut batch, &air);
             firsts.push(lists.len());
-            if let Some(prelude) = list.prelude(&uploads, &mut pooled) {
+            let prelude = {
+                let _prelude = crate::timeline::span("list steps: the prelude");
+                list.prelude(&uploads, &mut pooled)
+            };
+            if let Some(prelude) = prelude {
                 lists.push(Some(prelude));
             }
             // These writes run in the body, after this list's uploads and
@@ -6459,6 +6463,9 @@ impl HostList {
         #[cfg(feature = "diagnostics")]
         let (mut copies, mut refreshes, mut refreshed) = (0u64, 0u64, 0u64);
         let mut textures: Vec<crate::texture::PreludeUpload> = Vec::new();
+        // (For the timeline: what the steps not in a span of their own
+        // take is the title's buffer copies and fills.)
+        let mut stage = crate::timeline::span("list steps: the steps");
         let d = self.deferred();
         for step in d.copies.iter() {
             let (started, copied) = match step {
@@ -6575,7 +6582,9 @@ impl HostList {
         // Finish refreshing any textures not already refreshed in `refresh_front`
         // (or invalidated by a title write), then claim the ones whose staging
         // buffer changed so `self.prelude` uploads them on this exact submission.
+        stage.next("list steps: the last texture refreshes");
         batch.refresh_textures();
+        stage.next("list steps: uploads claimed");
         let mut uploads = Vec::new();
         for mut upload in textures {
             if let Some(first_upload) = upload.finish_refresh() {
