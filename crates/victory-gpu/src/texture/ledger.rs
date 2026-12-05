@@ -229,9 +229,65 @@ static TWICE: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
 
 const WINDOW: usize = 4096;
 
+/// `VICTORY_TEXTURE_LEDGER_FULL=1`: the whole print is of every byte the copy
+/// reads, not of three 4 KiB windows. The windows cannot tell a texture whose
+/// pages between them the title remapped from the one before; this can, at
+/// the cost of reading all of it on the ledger's thread (the line's "behind"
+/// says whether it keeps up).
+fn full() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| {
+        let on = std::env::var_os("VICTORY_TEXTURE_LEDGER_FULL").is_some_and(|v| v == "1");
+        if on {
+            tracing::info!(
+                "texture ledger: prints of whole contents (VICTORY_TEXTURE_LEDGER_FULL)"
+            );
+        }
+        on
+    })
+}
+
+/// [`prints`] over every byte: the whole print, whether all of it was empty,
+/// and whether some 4 KiB page of it was.
+fn full_print(at: usize, read: usize) -> (u128, bool, bool) {
+    const CHUNK: usize = 1 << 20;
+    thread_local! {
+        static BUF: std::cell::RefCell<Vec<u8>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+    BUF.with(|buf| {
+        let mut buf = buf.borrow_mut();
+        buf.resize(CHUNK, 0);
+        let mut print = 0u128;
+        let mut blank = true;
+        let mut holes = false;
+        let mut from = 0;
+        while from < read {
+            let n = (read - from).min(CHUNK);
+            let piece = &mut buf[..n];
+            let there = crate::host::read_there((at + from) as *const u8, piece);
+            for page in piece.chunks(WINDOW) {
+                let empty = there == 0 || super::all_zero(page);
+                blank &= empty;
+                holes |= empty;
+            }
+            print = print.rotate_left(29) ^ super::digest(piece).0;
+            from += n;
+        }
+        (print, blank, holes)
+    })
+}
+
 fn prints(at: usize, read: usize) -> Option<(u128, u128, bool)> {
     if read == 0 {
         return None;
+    }
+    if full() {
+        let mut first = [0u8; WINDOW];
+        let n = read.min(WINDOW);
+        crate::host::read_there(at as *const u8, &mut first[..n]);
+        let head = super::digest(&first[..n]).0;
+        let (whole, blank, holes) = full_print(at, read);
+        return (!blank).then_some((whole, head, holes));
     }
     let mut window = [0u8; WINDOW];
     let mut blank = true;
