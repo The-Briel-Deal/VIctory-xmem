@@ -1872,6 +1872,16 @@ impl Staging {
             // big pools is too slow to ask page by page.
             with_read(size, |read| {
                 crate::host::copy_mapped(read.as_mut_ptr(), self.memory, size, false);
+                // Written, maybe with what it held already: a page written
+                // for memory next to the texture, or the same contents
+                // streamed back in. Then the staging buffer holds them, and
+                // nothing is detiled or uploaded again.
+                let hash = digest(read);
+                if last.hash == Some(hash) {
+                    return;
+                }
+                last.hash = Some(hash);
+                last.print = print_of(read, Some(hash)).0;
                 self.detile(read);
             });
             #[cfg(feature = "diagnostics")]
